@@ -50,12 +50,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.db.ChapterEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.TopicEntity
+import com.example.domain.ChapterStatus
 import com.example.domain.Difficulty
 import com.example.domain.EpochDayHelper
 import com.example.domain.Priority
 import com.example.domain.SubjectColorPalette
-import com.example.domain.TopicStatus
 import com.example.domain.isValidHexColor
 import com.example.ui.components.DeadlineDatePickerDialog
 import com.example.ui.components.SubjectColorPicker
@@ -203,10 +202,11 @@ fun SubjectEditorDialog(
 @Composable
 fun ChapterEditorDialog(
     initial: ChapterEntity?,
-    onSave: (name: String, difficulty: Difficulty, priority: Priority, estimatedMinutes: Int, deadlineEpochDay: Long?) -> Unit,
+    onSave: (name: String, status: ChapterStatus, difficulty: Difficulty, priority: Priority, estimatedMinutes: Int, deadlineEpochDay: Long?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
+    var status by remember { mutableStateOf(ChapterStatus.fromName(initial?.status ?: ChapterStatus.NOT_STARTED.name)) }
     var difficulty by remember { mutableStateOf(Difficulty.fromName(initial?.difficulty ?: Difficulty.MEDIUM.name)) }
     var priority by remember { mutableStateOf(Priority.fromName(initial?.priority ?: Priority.MEDIUM.name)) }
     var estimatedMinutes by remember { mutableIntStateOf(initial?.estimatedMinutes ?: 90) }
@@ -240,6 +240,19 @@ fun ChapterEditorDialog(
                         .fillMaxWidth()
                         .testTag("chapter_name_input")
                 )
+
+                Column {
+                    Text("Status", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChapterStatus.entries.forEach { st ->
+                            FilterChip(
+                                selected = status == st,
+                                onClick = { status = st },
+                                label = { Text(st.label) }
+                            )
+                        }
+                    }
+                }
 
                 Column {
                     Text("Difficulty", style = MaterialTheme.typography.labelLarge)
@@ -313,7 +326,7 @@ fun ChapterEditorDialog(
                     if (name.trim().isEmpty()) {
                         nameError = true
                     } else {
-                        onSave(name, difficulty, priority, estimatedMinutes.coerceIn(15, 1200), deadlineEpochDay)
+                        onSave(name, status, difficulty, priority, estimatedMinutes.coerceIn(15, 1200), deadlineEpochDay)
                     }
                 },
                 modifier = Modifier.testTag("save_chapter_button")
@@ -332,111 +345,6 @@ fun ChapterEditorDialog(
             onDismiss = { showDatePicker = false }
         )
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun TopicEditorDialog(
-    initial: TopicEntity?,
-    onSave: (name: String, status: TopicStatus, difficulty: Difficulty, priority: Priority, estimatedMinutes: Int) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var name by remember { mutableStateOf(initial?.name ?: "") }
-    var status by remember { mutableStateOf(TopicStatus.fromName(initial?.status ?: TopicStatus.NOT_STARTED.name)) }
-    var difficulty by remember { mutableStateOf(Difficulty.fromName(initial?.difficulty ?: Difficulty.MEDIUM.name)) }
-    var priority by remember { mutableStateOf(Priority.fromName(initial?.priority ?: Priority.MEDIUM.name)) }
-    var estText by remember { mutableStateOf((initial?.estimatedMinutes ?: 30).toString()) }
-    var nameError by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Add Topic" else "Edit Topic") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        if (nameError && it.isNotBlank()) nameError = false
-                    },
-                    label = { Text("Topic Name *") },
-                    placeholder = { Text("e.g., Completing the square") },
-                    isError = nameError,
-                    supportingText = { if (nameError) Text("Enter a topic name.") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("topic_name_input")
-                )
-
-                Column {
-                    Text("Status", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TopicStatus.entries.forEach { st ->
-                            FilterChip(
-                                selected = status == st,
-                                onClick = { status = st },
-                                label = { Text(st.label) }
-                            )
-                        }
-                    }
-                }
-
-                Column {
-                    Text("Difficulty", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Difficulty.entries.forEach { d ->
-                            FilterChip(
-                                selected = difficulty == d,
-                                onClick = { difficulty = d },
-                                label = { Text(d.label) }
-                            )
-                        }
-                    }
-                }
-
-                Column {
-                    Text("Priority", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Priority.entries.forEach { p ->
-                            FilterChip(
-                                selected = priority == p,
-                                onClick = { priority = p },
-                                label = { Text(p.label) }
-                            )
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = estText,
-                    onValueChange = { estText = it.filter { ch -> ch.isDigit() }.take(3) },
-                    label = { Text("Estimated Minutes") },
-                    placeholder = { Text("30") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (name.trim().isEmpty()) {
-                        nameError = true
-                    } else {
-                        onSave(name, status, difficulty, priority, (estText.toIntOrNull() ?: 30).coerceIn(5, 600))
-                    }
-                },
-                modifier = Modifier.testTag("save_topic_button")
-            ) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

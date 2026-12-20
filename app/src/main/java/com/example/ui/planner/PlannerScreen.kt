@@ -451,7 +451,7 @@ fun PlannerScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = rec.topicName?.let { "${rec.subjectName}: $it" } ?: "${rec.subjectName}: ${rec.chapterName}",
+                                    text = "${rec.subjectName}: ${rec.chapterName}",
                                     style = MaterialTheme.typography.bodySmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,

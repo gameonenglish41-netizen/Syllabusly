@@ -27,9 +27,8 @@ class NotificationReceiver : BroadcastReceiver() {
 
                 val subjects = db.subjectDao().getAllOnce()
                 val chapters = db.chapterDao().getAllOnce()
-                val topics = db.topicDao().getAllOnce()
                 val sessions = db.studySessionDao().getAllOnce()
-                val progress = PlanningEngine.computeSubjectProgressList(subjects, chapters, topics, sessions)
+                val progress = PlanningEngine.computeSubjectProgressList(subjects, chapters, sessions)
                 val stats = PlanningEngine.computeDashboardStats(profile, progress, sessions, today)
                 val streaks = PlanningEngine.computeStreaks(sessions, today)
 

@@ -55,6 +55,9 @@ interface ChapterDao {
     @Query("SELECT * FROM chapters WHERE subjectId = :subjectId ORDER BY sortOrder ASC, id ASC")
     suspend fun getBySubjectOnce(subjectId: Long): List<ChapterEntity>
 
+    @Query("SELECT * FROM chapters WHERE id = :id LIMIT 1")
+    suspend fun getByIdOnce(id: Long): ChapterEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(chapter: ChapterEntity): Long
 
@@ -65,30 +68,6 @@ interface ChapterDao {
     suspend fun delete(chapter: ChapterEntity)
 
     @Query("DELETE FROM chapters")
-    suspend fun clear()
-}
-
-@Dao
-interface TopicDao {
-    @Query("SELECT * FROM topics ORDER BY sortOrder ASC, id ASC")
-    fun observeAll(): Flow<List<TopicEntity>>
-
-    @Query("SELECT * FROM topics ORDER BY sortOrder ASC, id ASC")
-    suspend fun getAllOnce(): List<TopicEntity>
-
-    @Query("SELECT * FROM topics WHERE chapterId = :chapterId ORDER BY sortOrder ASC, id ASC")
-    suspend fun getByChapterOnce(chapterId: Long): List<TopicEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(topic: TopicEntity): Long
-
-    @Update
-    suspend fun update(topic: TopicEntity)
-
-    @Delete
-    suspend fun delete(topic: TopicEntity)
-
-    @Query("DELETE FROM topics")
     suspend fun clear()
 }
 

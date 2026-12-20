@@ -3,7 +3,6 @@ package com.example.domain
 import com.example.data.db.ChapterEntity
 import com.example.data.db.StudySessionEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.TopicEntity
 import com.example.data.db.UserProfileEntity
 import java.util.Locale
 import kotlin.math.ceil
@@ -11,7 +10,7 @@ import kotlin.math.roundToInt
 
 /**
  * Rule-based syllabus progress, deadline countdown, streak, and smart planning engine.
- * All metrics are calculated dynamically from persisted Room records with zero mock numbers.
+ * All metrics are calculated dynamically from persisted Room records (Subjects & Chapters).
  */
 object PlanningEngine {
 
@@ -42,12 +41,12 @@ object PlanningEngine {
             )
             days == 1L -> Triple(
                 "Tomorrow is your deadline!",
-                "Focus on finishing key remaining topics and revising.",
+                "Focus on finishing key remaining chapters and revising.",
                 CountdownUrgency.URGENT
             )
             days == 0L -> Triple(
                 "Your deadline is today!",
-                "Wrap up final topics and celebrate how far you've come.",
+                "Wrap up final chapters and celebrate how far you've come.",
                 CountdownUrgency.TODAY
             )
             else -> Triple(
@@ -68,11 +67,9 @@ object PlanningEngine {
     fun computeSubjectProgressList(
         subjects: List<SubjectEntity>,
         chapters: List<ChapterEntity>,
-        topics: List<TopicEntity>,
         sessions: List<StudySessionEntity>,
     ): List<SubjectProgress> {
         val chaptersBySubject = chapters.groupBy { it.subjectId }
-        val topicsByChapter = topics.groupBy { it.chapterId }
         val studySecondsBySubject = sessions
             .filter { it.subjectId != null }
             .groupBy { it.subjectId!! }
@@ -84,56 +81,36 @@ object PlanningEngine {
                     .sortedWith(compareBy<ChapterEntity> { it.sortOrder }.thenBy { it.id })
 
                 val chapterProgressList = subjectChapters.map { chapter ->
-                    val chTopics = (topicsByChapter[chapter.id] ?: emptyList())
-                        .sortedWith(compareBy<TopicEntity> { it.sortOrder }.thenBy { it.id })
-                    val completedCount = chTopics.count {
-                        TopicStatus.fromName(it.status) == TopicStatus.COMPLETED
+                    val status = ChapterStatus.fromName(chapter.status)
+                    val fraction = when (status) {
+                        ChapterStatus.COMPLETED -> 1f
+                        ChapterStatus.IN_PROGRESS -> 0.4f
+                        ChapterStatus.NOT_STARTED -> 0f
                     }
-                    val inProgressCount = chTopics.count {
-                        TopicStatus.fromName(it.status) == TopicStatus.IN_PROGRESS
-                    }
-                    val remainingCount = (chTopics.size - completedCount).coerceAtLeast(0)
-                    val fraction = if (chTopics.isEmpty()) {
-                        0f
-                    } else {
-                        (completedCount.toFloat() + inProgressCount * 0.35f) / chTopics.size.toFloat()
-                    }.coerceIn(0f, 1f)
-                    val isCompleted = chTopics.isNotEmpty() && completedCount == chTopics.size
-                    val estRemMin = if (chTopics.isEmpty()) {
-                        chapter.estimatedMinutes
-                    } else {
-                        chTopics.filter { TopicStatus.fromName(it.status) != TopicStatus.COMPLETED }
-                            .sumOf { topic ->
-                                val base = if (topic.estimatedMinutes > 0) topic.estimatedMinutes else 30
-                                val diffFactor = Difficulty.fromName(topic.difficulty).weight
-                                val statusFactor = if (TopicStatus.fromName(topic.status) == TopicStatus.IN_PROGRESS) 0.5f else 1f
-                                (base * diffFactor * statusFactor).roundToInt()
-                            }
+                    val estRemMin = when (status) {
+                        ChapterStatus.COMPLETED -> 0
+                        ChapterStatus.IN_PROGRESS -> (chapter.estimatedMinutes.coerceAtLeast(15) *
+                            Difficulty.fromName(chapter.difficulty).weight * 0.6f).roundToInt()
+                        ChapterStatus.NOT_STARTED -> (chapter.estimatedMinutes.coerceAtLeast(15) *
+                            Difficulty.fromName(chapter.difficulty).weight).roundToInt()
                     }
                     ChapterProgress(
                         chapter = chapter,
-                        topics = chTopics,
-                        totalTopics = chTopics.size,
-                        completedTopics = completedCount,
-                        inProgressTopics = inProgressCount,
-                        remainingTopics = remainingCount,
+                        status = status,
                         completionFraction = fraction,
-                        isCompleted = isCompleted,
+                        isCompleted = status == ChapterStatus.COMPLETED,
                         estimatedRemainingMinutes = estRemMin
                     )
                 }
 
-                val totalTopics = chapterProgressList.sumOf { it.totalTopics }
-                val completedTopics = chapterProgressList.sumOf { it.completedTopics }
-                val inProgressTopics = chapterProgressList.sumOf { it.inProgressTopics }
-                val remainingTopics = (totalTopics - completedTopics).coerceAtLeast(0)
                 val completedChapters = chapterProgressList.count { it.isCompleted }
+                val inProgressChapters = chapterProgressList.count { it.status == ChapterStatus.IN_PROGRESS }
                 val remainingChapters = (chapterProgressList.size - completedChapters).coerceAtLeast(0)
 
-                val subjectFraction = when {
-                    totalTopics > 0 -> (completedTopics.toFloat() / totalTopics.toFloat()).coerceIn(0f, 1f)
-                    chapterProgressList.isNotEmpty() -> completedChapters.toFloat() / chapterProgressList.size.toFloat()
-                    else -> 0f
+                val subjectFraction = if (chapterProgressList.isEmpty()) {
+                    0f
+                } else {
+                    (completedChapters.toFloat() / chapterProgressList.size.toFloat()).coerceIn(0f, 1f)
                 }
 
                 SubjectProgress(
@@ -141,11 +118,8 @@ object PlanningEngine {
                     chapters = chapterProgressList,
                     totalChapters = chapterProgressList.size,
                     completedChapters = completedChapters,
+                    inProgressChapters = inProgressChapters,
                     remainingChapters = remainingChapters,
-                    totalTopics = totalTopics,
-                    completedTopics = completedTopics,
-                    inProgressTopics = inProgressTopics,
-                    remainingTopics = remainingTopics,
                     completionFraction = subjectFraction,
                     studySecondsTotal = studySecondsBySubject[subject.id] ?: 0L,
                     estimatedRemainingMinutes = chapterProgressList.sumOf { it.estimatedRemainingMinutes }
@@ -162,17 +136,14 @@ object PlanningEngine {
         val totalSubjects = subjectProgress.size
         val totalChapters = subjectProgress.sumOf { it.totalChapters }
         val completedChapters = subjectProgress.sumOf { it.completedChapters }
+        val inProgressChapters = subjectProgress.sumOf { it.inProgressChapters }
         val remainingChapters = (totalChapters - completedChapters).coerceAtLeast(0)
-        val totalTopics = subjectProgress.sumOf { it.totalTopics }
-        val completedTopics = subjectProgress.sumOf { it.completedTopics }
-        val inProgressTopics = subjectProgress.sumOf { it.inProgressTopics }
-        val remainingTopics = (totalTopics - completedTopics).coerceAtLeast(0)
 
-        val overallFraction = when {
-            totalTopics > 0 -> completedTopics.toFloat() / totalTopics.toFloat()
-            totalChapters > 0 -> completedChapters.toFloat() / totalChapters.toFloat()
-            else -> 0f
-        }.coerceIn(0f, 1f)
+        val overallFraction = if (totalChapters > 0) {
+            (completedChapters.toFloat() / totalChapters.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
 
         val todaySeconds = sessions.filter { it.dateEpochDay == todayEpochDay }.sumOf { it.durationSeconds }
         val weeklySeconds = sessions.filter { it.dateEpochDay in (todayEpochDay - 6)..todayEpochDay }.sumOf { it.durationSeconds }
@@ -182,7 +153,6 @@ object PlanningEngine {
         val daysRemaining = profile.syllabusDeadlineEpochDay - todayEpochDay
 
         val (message, onTrack) = generateProgressMessage(
-            totalTopics = totalTopics,
             totalChapters = totalChapters,
             completedChapters = completedChapters,
             remainingChapters = remainingChapters,
@@ -197,11 +167,8 @@ object PlanningEngine {
             totalSubjects = totalSubjects,
             totalChapters = totalChapters,
             completedChapters = completedChapters,
+            inProgressChapters = inProgressChapters,
             remainingChapters = remainingChapters,
-            totalTopics = totalTopics,
-            completedTopics = completedTopics,
-            inProgressTopics = inProgressTopics,
-            remainingTopics = remainingTopics,
             todayStudySeconds = todaySeconds,
             weeklyStudySeconds = weeklySeconds,
             monthlyStudySeconds = monthlySeconds,
@@ -213,7 +180,6 @@ object PlanningEngine {
     }
 
     fun generateProgressMessage(
-        totalTopics: Int,
         totalChapters: Int,
         completedChapters: Int,
         remainingChapters: Int,
@@ -225,7 +191,7 @@ object PlanningEngine {
         if (totalChapters == 0) {
             return "Add your CBSE subjects and chapters to unlock smart progress tracking." to true
         }
-        if (totalTopics > 0 && overallFraction >= 1f) {
+        if (overallFraction >= 1f) {
             return "Syllabus complete! Time to revise weak chapters and practice sample papers." to true
         }
         if (remainingChapters in 1..3 && completedChapters > 0) {
@@ -322,14 +288,12 @@ object PlanningEngine {
         val daysRemaining = profile.syllabusDeadlineEpochDay - todayEpochDay
         val effectiveDays = daysRemaining.coerceAtLeast(1L)
         val remainingChapters = subjectProgress.sumOf { it.remainingChapters }
-        val remainingTopics = subjectProgress.sumOf { it.remainingTopics }
         val remainingMinutes = subjectProgress.sumOf { it.estimatedRemainingMinutes }
         val remainingHours = remainingMinutes / 60.0
         val availableDailyMinutes = profile.dailyTargetMinutes.coerceAtLeast(30)
         val totalAvailableHours = (availableDailyMinutes * effectiveDays) / 60.0
 
         val chaptersPerDay = if (remainingChapters == 0) 0.0 else remainingChapters.toDouble() / effectiveDays.toDouble()
-        val topicsPerDay = if (remainingTopics == 0) 0.0 else remainingTopics.toDouble() / effectiveDays.toDouble()
         val isRealistic = remainingHours <= totalAvailableHours * 1.15 && chaptersPerDay <= 3.0
 
         val insights = mutableListOf<String>()
@@ -337,21 +301,19 @@ object PlanningEngine {
             return PlannerSummary(
                 daysRemaining = daysRemaining,
                 chaptersPerDayRequired = 0.0,
-                topicsPerDayRequired = 0.0,
                 estimatedRemainingHours = 0.0,
                 isPaceRealistic = true,
                 headline = "Your syllabus plan starts here",
-                insights = listOf("Add your subjects, chapters, and topics in Syllabus to generate personalized daily targets."),
+                insights = listOf("Add your subjects and chapters in Syllabus to generate personalized daily targets."),
                 recommendedToday = emptyList()
             )
         }
 
-        if (remainingChapters == 0 && remainingTopics == 0 && subjectProgress.any { it.totalChapters > 0 }) {
+        if (remainingChapters == 0 && subjectProgress.any { it.totalChapters > 0 }) {
             insights.add("All chapters are marked complete! Focus on timed mock tests and quick revision notes.")
             return PlannerSummary(
                 daysRemaining = daysRemaining,
                 chaptersPerDayRequired = 0.0,
-                topicsPerDayRequired = 0.0,
                 estimatedRemainingHours = 0.0,
                 isPaceRealistic = true,
                 headline = "Ready for revision",
@@ -396,7 +358,6 @@ object PlanningEngine {
             )
         }
 
-        // Build prioritized recommendations capped to daily available time (never impossible schedules)
         val candidates = mutableListOf<Pair<Double, RecommendedItem>>()
         subjectProgress.forEach { sp ->
             val subjectDeadlineUrgency = sp.subject.deadlineEpochDay?.let { dl ->
@@ -411,6 +372,7 @@ object PlanningEngine {
             val subjectPrio = Priority.fromName(sp.subject.priority).weight * 8.0
 
             sp.chapters.filter { !it.isCompleted }.forEach { cp ->
+                val isInProgress = cp.status == ChapterStatus.IN_PROGRESS
                 val chDeadlineUrgency = cp.chapter.deadlineEpochDay?.let { dl ->
                     val d = dl - todayEpochDay
                     when {
@@ -421,70 +383,41 @@ object PlanningEngine {
                     }
                 } ?: 0.0
                 val chPrio = Priority.fromName(cp.chapter.priority).weight * 6.0
+                val diff = Difficulty.fromName(cp.chapter.difficulty)
+                val prio = Priority.fromName(cp.chapter.priority)
 
-                val pendingTopics = cp.topics.filter { TopicStatus.fromName(it.status) != TopicStatus.COMPLETED }
-                if (pendingTopics.isNotEmpty()) {
-                    pendingTopics.take(2).forEach { topic ->
-                        val isInProgress = TopicStatus.fromName(topic.status) == TopicStatus.IN_PROGRESS
-                        val diff = Difficulty.fromName(topic.difficulty)
-                        val prio = Priority.fromName(topic.priority)
-                        val score = subjectPrio + chPrio + prio.weight * 5.0 +
-                            subjectDeadlineUrgency + chDeadlineUrgency +
-                            (if (isInProgress) 18.0 else 0.0) +
-                            (1f - sp.completionFraction) * 10.0
+                val score = subjectPrio + chPrio + subjectDeadlineUrgency + chDeadlineUrgency +
+                    (if (isInProgress) 18.0 else 0.0) +
+                    (1f - sp.completionFraction) * 10.0
 
-                        val reason = when {
-                            isInProgress -> "In progress — finish to build momentum"
-                            cp.chapter.deadlineEpochDay != null && cp.chapter.deadlineEpochDay - todayEpochDay <= 7 -> "Chapter deadline approaching"
-                            sp.subject.deadlineEpochDay != null && sp.subject.deadlineEpochDay - todayEpochDay <= 7 -> "Subject deadline soon"
-                            prio == Priority.HIGH -> "High-priority topic"
-                            diff == Difficulty.HARD -> "Tackle tough concepts fresh"
-                            else -> "Steady syllabus progress"
-                        }
-
-                        candidates.add(
-                            score to RecommendedItem(
-                                subjectId = sp.subject.id,
-                                subjectName = sp.subject.name,
-                                subjectColorHex = sp.subject.colorHex,
-                                chapterId = cp.chapter.id,
-                                chapterName = cp.chapter.name,
-                                topicId = topic.id,
-                                topicName = topic.name,
-                                priority = prio,
-                                difficulty = diff,
-                                estimatedMinutes = topic.estimatedMinutes.coerceAtLeast(15),
-                                reason = reason
-                            )
-                        )
-                    }
-                } else {
-                    val diff = Difficulty.fromName(cp.chapter.difficulty)
-                    val prio = Priority.fromName(cp.chapter.priority)
-                    val score = subjectPrio + chPrio + subjectDeadlineUrgency + chDeadlineUrgency +
-                        (1f - sp.completionFraction) * 10.0
-                    candidates.add(
-                        score to RecommendedItem(
-                            subjectId = sp.subject.id,
-                            subjectName = sp.subject.name,
-                            subjectColorHex = sp.subject.colorHex,
-                            chapterId = cp.chapter.id,
-                            chapterName = cp.chapter.name,
-                            topicId = null,
-                            topicName = null,
-                            priority = prio,
-                            difficulty = diff,
-                            estimatedMinutes = cp.chapter.estimatedMinutes.coerceAtLeast(30),
-                            reason = "Add topics or start studying this chapter"
-                        )
-                    )
+                val reason = when {
+                    isInProgress -> "In progress — finish to build momentum"
+                    cp.chapter.deadlineEpochDay != null && cp.chapter.deadlineEpochDay - todayEpochDay <= 7 -> "Chapter deadline approaching"
+                    sp.subject.deadlineEpochDay != null && sp.subject.deadlineEpochDay - todayEpochDay <= 7 -> "Subject deadline soon"
+                    prio == Priority.HIGH -> "High-priority chapter"
+                    diff == Difficulty.HARD -> "Tackle tough concepts fresh"
+                    else -> "Steady syllabus progress"
                 }
+
+                candidates.add(
+                    score to RecommendedItem(
+                        subjectId = sp.subject.id,
+                        subjectName = sp.subject.name,
+                        subjectColorHex = sp.subject.colorHex,
+                        chapterId = cp.chapter.id,
+                        chapterName = cp.chapter.name,
+                        priority = prio,
+                        difficulty = diff,
+                        estimatedMinutes = cp.estimatedRemainingMinutes.coerceAtLeast(25),
+                        reason = reason
+                    )
+                )
             }
         }
 
         val recommended = mutableListOf<RecommendedItem>()
         var accumulatedMinutes = 0
-        val maxMinutes = (availableDailyMinutes * 1.15).roundToInt().coerceAtLeast(45)
+        val maxMinutes = (availableDailyMinutes * 1.15).roundToInt().coerceAtLeast(60)
         for ((_, item) in candidates.sortedByDescending { it.first }) {
             if (recommended.size >= 5) break
             if (recommended.isNotEmpty() && accumulatedMinutes + item.estimatedMinutes > maxMinutes) continue
@@ -493,7 +426,7 @@ object PlanningEngine {
         }
 
         if (recommended.isNotEmpty()) {
-            insights.add(0, "Complete ${recommended.size} focused item${if (recommended.size == 1) "" else "s"} (~${formatMinutes(accumulatedMinutes)}) today.")
+            insights.add(0, "Focus on ${recommended.size} chapter${if (recommended.size == 1) "" else "s"} (~${formatMinutes(accumulatedMinutes)}) today.")
         }
 
         val headline = when {
@@ -506,7 +439,6 @@ object PlanningEngine {
         return PlannerSummary(
             daysRemaining = daysRemaining,
             chaptersPerDayRequired = chaptersPerDay,
-            topicsPerDayRequired = topicsPerDay,
             estimatedRemainingHours = remainingHours,
             isPaceRealistic = isRealistic,
             headline = headline,

@@ -348,7 +348,7 @@ fun StatisticsScreen(
                                             Text(sp.subject.name, style = MaterialTheme.typography.titleSmall)
                                         }
                                         Text(
-                                            text = "${sp.completionPercent}% (${sp.completedTopics}/${sp.totalTopics})",
+                                            text = "${sp.completionPercent}% (${sp.completedChapters}/${sp.totalChapters})",
                                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
                                             color = c
                                         )
@@ -362,15 +362,15 @@ fun StatisticsScreen(
                 }
             }
 
-            // Chapter & Topic Completion Summary
+            // Chapter Completion Summary
             item {
                 SyllabuslyCard {
-                    Text("Chapter & Topic Completion", style = MaterialTheme.typography.titleMedium)
+                    Text("Chapter Completion", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(12.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        StreakCol("Chapters", "${stats.completedChapters}/${stats.totalChapters}")
-                        StreakCol("Topics", "${stats.completedTopics}/${stats.totalTopics}")
-                        StreakCol("In Progress", "${stats.inProgressTopics}")
+                        StreakCol("Completed", "${stats.completedChapters}/${stats.totalChapters}")
+                        StreakCol("In Progress", "${stats.inProgressChapters}")
+                        StreakCol("Remaining", "${stats.remainingChapters}")
                         StreakCol("Overall", "${stats.overallCompletionPercent}%")
                     }
                 }

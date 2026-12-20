@@ -4,11 +4,11 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.example.domain.ChapterStatus
 import com.example.domain.Difficulty
 import com.example.domain.EpochDayHelper
 import com.example.domain.Priority
 import com.example.domain.SubjectColorPalette
-import com.example.domain.TopicStatus
 
 @Entity(tableName = "user_profile")
 data class UserProfileEntity(
@@ -54,43 +54,14 @@ data class ChapterEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val subjectId: Long,
     val name: String,
+    val status: String = ChapterStatus.NOT_STARTED.name,
     val difficulty: String = Difficulty.MEDIUM.name,
     val priority: String = Priority.MEDIUM.name,
     val estimatedMinutes: Int = 90,
     val deadlineEpochDay: Long? = null,
-    val sortOrder: Int = 0,
-    val createdAt: Long = System.currentTimeMillis(),
-)
-
-@Entity(
-    tableName = "topics",
-    foreignKeys = [
-        ForeignKey(
-            entity = ChapterEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["chapterId"],
-            onDelete = ForeignKey.CASCADE
-        ),
-        ForeignKey(
-            entity = SubjectEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["subjectId"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ],
-    indices = [Index("chapterId"), Index("subjectId")]
-)
-data class TopicEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val chapterId: Long,
-    val subjectId: Long,
-    val name: String,
-    val status: String = TopicStatus.NOT_STARTED.name,
-    val difficulty: String = Difficulty.MEDIUM.name,
-    val priority: String = Priority.MEDIUM.name,
-    val estimatedMinutes: Int = 30,
     val completedAt: Long? = null,
     val sortOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
 )
 
 @Entity(
@@ -106,11 +77,9 @@ data class StudySessionEntity(
     val durationSeconds: Long,
     val subjectId: Long? = null,
     val chapterId: Long? = null,
-    val topicId: Long? = null,
     val subjectNameSnapshot: String = "",
     val subjectColorSnapshot: String = SubjectColorPalette.defaultHex,
     val chapterNameSnapshot: String = "",
-    val topicNameSnapshot: String = "",
     val notes: String = "",
 )
 
@@ -124,7 +93,6 @@ data class DailyTaskEntity(
     val title: String,
     val subjectId: Long? = null,
     val chapterId: Long? = null,
-    val topicId: Long? = null,
     val isCompleted: Boolean = false,
     val isAutoSuggested: Boolean = false,
     val estimatedMinutes: Int = 45,
@@ -158,7 +126,6 @@ data class TimerStateEntity(
     val accumulatedSeconds: Long = 0L,
     val subjectId: Long? = null,
     val chapterId: Long? = null,
-    val topicId: Long? = null,
     val notes: String = "",
     val sessionKey: String = "",
 )

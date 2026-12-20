@@ -233,20 +233,15 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 MiniMetric("Subjects", "${stats.totalSubjects}")
-                                MiniMetric("Chapters", "${stats.completedChapters}/${stats.totalChapters}")
-                                MiniMetric("Topics", "${stats.completedTopics}/${stats.totalTopics}")
+                                MiniMetric("Done", "${stats.completedChapters}/${stats.totalChapters}")
+                                MiniMetric("In Prog.", "${stats.inProgressChapters}")
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "${stats.remainingChapters} ch left",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "${stats.remainingTopics} topics left",
+                                    text = "${stats.remainingChapters} chapters left",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -443,7 +438,7 @@ fun HomeScreen(
                         icon = Icons.Rounded.MenuBook,
                         title = if (state.subjects.isEmpty()) "No syllabus added yet" else "All caught up!",
                         message = if (state.subjects.isEmpty())
-                            "Add your CBSE subjects, chapters, and topics to receive smart daily focus recommendations."
+                            "Add your CBSE subjects and chapters to receive smart daily focus recommendations."
                         else "Every pending chapter is complete. Great time to revise or practice mock papers.",
                         actionLabel = if (state.subjects.isEmpty()) "Open Syllabus" else "Start Revision Timer",
                         onAction = if (state.subjects.isEmpty()) onOpenSyllabus else onOpenStudyTimer
@@ -474,13 +469,13 @@ fun HomeScreen(
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = item.topicName ?: item.chapterName,
+                                    text = item.chapterName,
                                     style = MaterialTheme.typography.titleSmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${item.subjectName} • ${item.chapterName}",
+                                    text = item.subjectName,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = accent,
                                     maxLines = 1,
@@ -502,7 +497,7 @@ fun HomeScreen(
                                 onClick = { onStartStudyFor(item) },
                                 modifier = Modifier.testTag("focus_start_timer_${item.chapterId}")
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Start timer for this topic")
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Start timer for this chapter")
                             }
                         }
                     }

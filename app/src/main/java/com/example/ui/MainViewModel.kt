@@ -14,8 +14,8 @@ import com.example.data.db.StudySessionEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.SyllabuslyDatabase
 import com.example.data.db.TimerStateEntity
-import com.example.data.db.TopicEntity
 import com.example.data.db.UserProfileEntity
+import com.example.domain.ChapterStatus
 import com.example.domain.CountdownInfo
 import com.example.domain.DailyStudyPoint
 import com.example.domain.DashboardStats
@@ -30,7 +30,6 @@ import com.example.domain.StreakStats
 import com.example.domain.SubjectColorPalette
 import com.example.domain.SubjectProgress
 import com.example.domain.SubjectTimeStat
-import com.example.domain.TopicStatus
 import com.example.domain.isValidHexColor
 import com.example.notifications.ReminderKind
 import com.example.notifications.ReminderScheduler
@@ -64,11 +63,9 @@ data class PendingSessionSave(
     val durationSeconds: Long,
     val subjectId: Long?,
     val chapterId: Long?,
-    val topicId: Long?,
     val subjectName: String,
     val subjectColorHex: String,
     val chapterName: String,
-    val topicName: String,
     val notes: String,
 )
 
@@ -79,7 +76,6 @@ data class SyllabuslyUiState(
     val notificationPrefs: NotificationPreferenceEntity = NotificationPreferenceEntity(),
     val subjects: List<SubjectEntity> = emptyList(),
     val chapters: List<ChapterEntity> = emptyList(),
-    val topics: List<TopicEntity> = emptyList(),
     val sessions: List<StudySessionEntity> = emptyList(),
     val tasks: List<DailyTaskEntity> = emptyList(),
     val timerState: TimerStateEntity = TimerStateEntity(),
@@ -92,7 +88,7 @@ data class SyllabuslyUiState(
     ),
     val streaks: StreakStats = StreakStats(0, 0, 0, 0, false, 0, emptyList()),
     val plannerSummary: PlannerSummary = PlannerSummary(
-        60, 0.0, 0.0, 0.0, true, "Your syllabus plan starts here", emptyList(), emptyList()
+        60, 0.0, 0.0, true, "Your syllabus plan starts here", emptyList(), emptyList()
     ),
     val weeklyChart: List<DailyStudyPoint> = emptyList(),
     val subjectTimeStats: List<SubjectTimeStat> = emptyList(),
@@ -103,7 +99,6 @@ private data class RawDataBundle(
     val profile: UserProfileEntity?,
     val subjects: List<SubjectEntity>,
     val chapters: List<ChapterEntity>,
-    val topics: List<TopicEntity>,
     val sessions: List<StudySessionEntity>,
     val tasks: List<DailyTaskEntity>,
     val notifPrefs: NotificationPreferenceEntity,
@@ -134,10 +129,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val rawFirst = combine(
         repo.profileFlow,
         repo.subjectsFlow,
-        repo.chaptersFlow,
-        repo.topicsFlow
-    ) { profile, subjects, chapters, topics ->
-        listOf(profile, subjects, chapters, topics)
+        repo.chaptersFlow
+    ) { profile, subjects, chapters ->
+        Triple(profile, subjects, chapters)
     }
 
     private val rawSecond = combine(
@@ -151,19 +145,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     @Suppress("UNCHECKED_CAST")
     val uiState: StateFlow<SyllabuslyUiState> = combine(rawFirst, rawSecond, _todayTick) { first, second, today ->
-        val profileOrNull = first[0] as UserProfileEntity?
-        val subjects = first[1] as List<SubjectEntity>
-        val chapters = first[2] as List<ChapterEntity>
-        val topics = first[3] as List<TopicEntity>
+        val (profileOrNull, subjects, chapters) = first
         val sessions = second[0] as List<StudySessionEntity>
         val tasks = second[1] as List<DailyTaskEntity>
         val prefs = second[2] as NotificationPreferenceEntity
         val timer = second[3] as TimerStateEntity
 
-        val bundle = RawDataBundle(profileOrNull, subjects, chapters, topics, sessions, tasks, prefs, timer)
+        val bundle = RawDataBundle(profileOrNull, subjects, chapters, sessions, tasks, prefs, timer)
         val profile = bundle.profile ?: UserProfileEntity(onboardingComplete = false)
         val subjectProgress = PlanningEngine.computeSubjectProgressList(
-            bundle.subjects, bundle.chapters, bundle.topics, bundle.sessions
+            bundle.subjects, bundle.chapters, bundle.sessions
         )
         val stats = PlanningEngine.computeDashboardStats(profile, subjectProgress, bundle.sessions, today)
         val countdown = PlanningEngine.computeCountdown(profile.syllabusDeadlineEpochDay, today)
@@ -180,7 +171,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             notificationPrefs = bundle.notifPrefs,
             subjects = bundle.subjects,
             chapters = bundle.chapters,
-            topics = bundle.topics,
             sessions = bundle.sessions,
             tasks = bundle.tasks,
             timerState = bundle.timerState,
@@ -200,7 +190,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
-        // Keep timer clock accurate even after backgrounding / reopening
         viewModelScope.launch {
             while (isActive) {
                 val ts = uiState.value.timerState
@@ -356,11 +345,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Chapters ---
+    // --- Chapters (status tracked directly on each chapter) ---
     fun saveChapter(
         id: Long = 0L,
         subjectId: Long,
         name: String,
+        status: ChapterStatus,
         difficulty: Difficulty,
         priority: Priority,
         estimatedMinutes: Int,
@@ -374,20 +364,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val existing = uiState.value.chapters.firstOrNull { it.id == id }
             val subjectCount = uiState.value.chapters.count { it.subjectId == subjectId }
-            repo.upsertChapter(
+            val completedNow = repo.upsertChapter(
                 ChapterEntity(
                     id = id,
                     subjectId = subjectId,
                     name = cleanName,
+                    status = status.name,
                     difficulty = difficulty.name,
                     priority = priority.name,
                     estimatedMinutes = estimatedMinutes.coerceIn(15, 1200),
                     deadlineEpochDay = deadlineEpochDay,
+                    completedAt = existing?.completedAt,
                     sortOrder = existing?.sortOrder ?: subjectCount,
                     createdAt = existing?.createdAt ?: System.currentTimeMillis()
                 )
             )
-            emitMessage(if (id == 0L) "Added chapter \"$cleanName\"" else "Updated \"$cleanName\"")
+            emitMessage(
+                when {
+                    completedNow -> "Chapter completed! Great job!"
+                    id == 0L -> "Added chapter \"$cleanName\""
+                    else -> "Updated \"$cleanName\""
+                }
+            )
+        }
+    }
+
+    fun cycleChapterStatus(chapter: ChapterEntity) {
+        val next = when (ChapterStatus.fromName(chapter.status)) {
+            ChapterStatus.NOT_STARTED -> ChapterStatus.IN_PROGRESS
+            ChapterStatus.IN_PROGRESS -> ChapterStatus.COMPLETED
+            ChapterStatus.COMPLETED -> ChapterStatus.NOT_STARTED
+        }
+        viewModelScope.launch {
+            val completedNow = repo.upsertChapter(chapter.copy(status = next.name))
+            if (completedNow) {
+                emitMessage("Chapter completed! Keep going!")
+            }
         }
     }
 
@@ -410,86 +422,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Topics ---
-    fun saveTopic(
-        id: Long = 0L,
-        chapterId: Long,
-        subjectId: Long,
-        name: String,
-        status: TopicStatus,
-        difficulty: Difficulty,
-        priority: Priority,
-        estimatedMinutes: Int,
-    ) {
-        val cleanName = name.trim()
-        if (cleanName.isEmpty()) {
-            emitMessage("Topic name cannot be empty.")
-            return
-        }
-        viewModelScope.launch {
-            val existing = uiState.value.topics.firstOrNull { it.id == id }
-            val chapterCount = uiState.value.topics.count { it.chapterId == chapterId }
-            val completedChapter = repo.upsertTopic(
-                TopicEntity(
-                    id = id,
-                    chapterId = chapterId,
-                    subjectId = subjectId,
-                    name = cleanName,
-                    status = status.name,
-                    difficulty = difficulty.name,
-                    priority = priority.name,
-                    estimatedMinutes = estimatedMinutes.coerceIn(5, 600),
-                    completedAt = existing?.completedAt,
-                    sortOrder = existing?.sortOrder ?: chapterCount
-                )
-            )
-            if (completedChapter) {
-                emitMessage("Chapter completed! Great job!")
-            } else {
-                emitMessage(if (id == 0L) "Added topic \"$cleanName\"" else "Updated \"$cleanName\"")
-            }
-        }
-    }
-
-    fun cycleTopicStatus(topic: TopicEntity) {
-        val next = when (TopicStatus.fromName(topic.status)) {
-            TopicStatus.NOT_STARTED -> TopicStatus.IN_PROGRESS
-            TopicStatus.IN_PROGRESS -> TopicStatus.COMPLETED
-            TopicStatus.COMPLETED -> TopicStatus.NOT_STARTED
-        }
-        viewModelScope.launch {
-            val completedChapter = repo.upsertTopic(topic.copy(status = next.name))
-            if (completedChapter) {
-                emitMessage("Chapter completed! Keep going!")
-            }
-        }
-    }
-
-    fun setTopicStatus(topic: TopicEntity, status: TopicStatus) {
-        viewModelScope.launch {
-            val completedChapter = repo.upsertTopic(topic.copy(status = status.name))
-            if (completedChapter) {
-                emitMessage("Chapter completed! Keep going!")
-            }
-        }
-    }
-
-    fun deleteTopic(topic: TopicEntity) {
-        viewModelScope.launch {
-            repo.deleteTopic(topic)
-            emitMessage("Deleted topic \"${topic.name}\"")
-        }
-    }
-
     // --- Study Timer (Background-safe, duplicate-proof) ---
-    fun updateTimerSelection(subjectId: Long?, chapterId: Long?, topicId: Long?) {
+    fun updateTimerSelection(subjectId: Long?, chapterId: Long?) {
         viewModelScope.launch {
             val current = uiState.value.timerState
-            repo.saveTimerState(current.copy(id = 1, subjectId = subjectId, chapterId = chapterId, topicId = topicId))
+            repo.saveTimerState(current.copy(id = 1, subjectId = subjectId, chapterId = chapterId))
         }
     }
 
-    fun startTimerFor(subjectId: Long?, chapterId: Long?, topicId: Long?) {
+    fun startTimerFor(subjectId: Long?, chapterId: Long?) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             repo.saveTimerState(
@@ -502,7 +443,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     accumulatedSeconds = 0L,
                     subjectId = subjectId,
                     chapterId = chapterId,
-                    topicId = topicId,
                     notes = "",
                     sessionKey = UUID.randomUUID().toString()
                 )
@@ -563,7 +503,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val now = System.currentTimeMillis()
         val subject = uiState.value.subjects.firstOrNull { it.id == current.subjectId }
         val chapter = uiState.value.chapters.firstOrNull { it.id == current.chapterId }
-        val topic = uiState.value.topics.firstOrNull { it.id == current.topicId }
 
         _pendingSessionSave.value = PendingSessionSave(
             sessionKey = current.sessionKey.ifBlank { UUID.randomUUID().toString() },
@@ -572,14 +511,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             durationSeconds = elapsed,
             subjectId = subject?.id,
             chapterId = chapter?.id,
-            topicId = topic?.id,
             subjectName = subject?.name ?: "General Study",
             subjectColorHex = subject?.colorHex ?: SubjectColorPalette.defaultHex,
             chapterName = chapter?.name ?: "",
-            topicName = topic?.name ?: "",
             notes = current.notes
         )
-        // Pause while user reviews save modal
         if (!current.isPaused) {
             pauseTimer()
         }
@@ -602,23 +538,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     durationSeconds = pending.durationSeconds,
                     subjectId = pending.subjectId,
                     chapterId = pending.chapterId,
-                    topicId = pending.topicId,
                     subjectNameSnapshot = pending.subjectName,
                     subjectColorSnapshot = pending.subjectColorHex,
                     chapterNameSnapshot = pending.chapterName,
-                    topicNameSnapshot = pending.topicName,
                     notes = notes.trim()
                 )
             )
-            // Keep selected subject/chapter/topic for convenience, clear running state
             repo.saveTimerState(
                 TimerStateEntity(
                     id = 1,
                     isRunning = false,
                     isPaused = false,
                     subjectId = pending.subjectId,
-                    chapterId = pending.chapterId,
-                    topicId = pending.topicId
+                    chapterId = pending.chapterId
                 )
             )
             _timerDisplaySeconds.value = 0L
@@ -640,8 +572,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     isRunning = false,
                     isPaused = false,
                     subjectId = current.subjectId,
-                    chapterId = current.chapterId,
-                    topicId = current.topicId
+                    chapterId = current.chapterId
                 )
             )
             emitMessage("Timer reset.")
@@ -661,7 +592,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         title: String,
         subjectId: Long?,
         chapterId: Long?,
-        topicId: Long?,
         estimatedMinutes: Int,
         notes: String = "",
         isAutoSuggested: Boolean = false,
@@ -678,7 +608,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     title = clean,
                     subjectId = subjectId,
                     chapterId = chapterId,
-                    topicId = topicId,
                     estimatedMinutes = estimatedMinutes.coerceIn(5, 600),
                     notes = notes.trim(),
                     isAutoSuggested = isAutoSuggested
@@ -689,13 +618,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addRecommendedToToday(item: RecommendedItem) {
-        val title = item.topicName?.let { "${item.subjectName}: $it" } ?: "${item.subjectName}: ${item.chapterName}"
         addTask(
             dateEpochDay = uiState.value.todayEpochDay,
-            title = title,
+            title = "${item.subjectName}: ${item.chapterName}",
             subjectId = item.subjectId,
             chapterId = item.chapterId,
-            topicId = item.topicId,
             estimatedMinutes = item.estimatedMinutes,
             notes = item.reason,
             isAutoSuggested = true

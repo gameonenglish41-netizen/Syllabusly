@@ -3,15 +3,14 @@ package com.example.domain
 import androidx.compose.ui.graphics.Color
 import com.example.data.db.ChapterEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.TopicEntity
 
-enum class TopicStatus(val label: String) {
+enum class ChapterStatus(val label: String) {
     NOT_STARTED("Not Started"),
     IN_PROGRESS("In Progress"),
     COMPLETED("Completed");
 
     companion object {
-        fun fromName(value: String): TopicStatus =
+        fun fromName(value: String): ChapterStatus =
             entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: NOT_STARTED
     }
 }
@@ -84,11 +83,7 @@ fun isValidHexColor(input: String): Boolean {
 
 data class ChapterProgress(
     val chapter: ChapterEntity,
-    val topics: List<TopicEntity>,
-    val totalTopics: Int,
-    val completedTopics: Int,
-    val inProgressTopics: Int,
-    val remainingTopics: Int,
+    val status: ChapterStatus,
     val completionFraction: Float,
     val isCompleted: Boolean,
     val estimatedRemainingMinutes: Int,
@@ -101,11 +96,8 @@ data class SubjectProgress(
     val chapters: List<ChapterProgress>,
     val totalChapters: Int,
     val completedChapters: Int,
+    val inProgressChapters: Int,
     val remainingChapters: Int,
-    val totalTopics: Int,
-    val completedTopics: Int,
-    val inProgressTopics: Int,
-    val remainingTopics: Int,
     val completionFraction: Float,
     val studySecondsTotal: Long,
     val estimatedRemainingMinutes: Int,
@@ -146,8 +138,6 @@ data class RecommendedItem(
     val subjectColorHex: String,
     val chapterId: Long,
     val chapterName: String,
-    val topicId: Long?,
-    val topicName: String?,
     val priority: Priority,
     val difficulty: Difficulty,
     val estimatedMinutes: Int,
@@ -159,7 +149,6 @@ data class RecommendedItem(
 data class PlannerSummary(
     val daysRemaining: Long,
     val chaptersPerDayRequired: Double,
-    val topicsPerDayRequired: Double,
     val estimatedRemainingHours: Double,
     val isPaceRealistic: Boolean,
     val headline: String,
@@ -209,11 +198,8 @@ data class DashboardStats(
     val totalSubjects: Int,
     val totalChapters: Int,
     val completedChapters: Int,
+    val inProgressChapters: Int,
     val remainingChapters: Int,
-    val totalTopics: Int,
-    val completedTopics: Int,
-    val inProgressTopics: Int,
-    val remainingTopics: Int,
     val todayStudySeconds: Long,
     val weeklyStudySeconds: Long,
     val monthlyStudySeconds: Long,

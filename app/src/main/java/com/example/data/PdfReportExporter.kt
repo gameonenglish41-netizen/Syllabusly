@@ -115,8 +115,8 @@ object PdfReportExporter {
         val cardW = (CONTENT_WIDTH - cardGap * 2) / 3f
         val cardH = 58f
         val kpis = listOf(
-            Triple("Overall Progress", "${data.stats.overallCompletionPercent}%", "${data.stats.completedTopics}/${data.stats.totalTopics} topics"),
-            Triple("Chapters", "${data.stats.completedChapters}/${data.stats.totalChapters}", "${data.stats.remainingChapters} remaining"),
+            Triple("Overall Progress", "${data.stats.overallCompletionPercent}%", "${data.stats.completedChapters}/${data.stats.totalChapters} chapters"),
+            Triple("In Progress", "${data.stats.inProgressChapters}", "${data.stats.remainingChapters} remaining"),
             Triple("Deadline", PlanningEngine.formatCountdownBadge(data.countdown.daysRemaining), EpochDayHelper.formatShortDate(data.countdown.deadlineEpochDay)),
             Triple("Total Study Time", PlanningEngine.formatDuration(data.stats.totalStudySeconds), "${PlanningEngine.formatDuration(data.stats.weeklyStudySeconds)} this week"),
             Triple("Today vs Target", PlanningEngine.formatDuration(data.stats.todayStudySeconds), "Goal: ${PlanningEngine.formatDuration(data.stats.dailyTargetSeconds)}"),
@@ -186,7 +186,7 @@ object PdfReportExporter {
                 paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
                 val dlPart = sp.subject.deadlineEpochDay?.let { " • Due ${EpochDayHelper.formatShortDate(it)}" } ?: ""
                 canvas.drawText(
-                    "${sp.completedChapters}/${sp.totalChapters} chapters • ${sp.completedTopics}/${sp.totalTopics} topics • ${PlanningEngine.formatDuration(sp.studySecondsTotal)} studied$dlPart",
+                    "${sp.completedChapters}/${sp.totalChapters} chapters • ${sp.inProgressChapters} in progress • ${PlanningEngine.formatDuration(sp.studySecondsTotal)} studied$dlPart",
                     MARGIN + 16f, y + 31f, paint
                 )
 
@@ -293,7 +293,7 @@ object PdfReportExporter {
                 paint.color = colorTextPrimary
                 paint.textSize = 10f
                 paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                val title = rec.topicName?.let { "${rec.subjectName}: $it" } ?: "${rec.subjectName}: ${rec.chapterName}"
+                val title = "${rec.subjectName}: ${rec.chapterName}"
                 canvas.drawText(truncate(title, 54), MARGIN + 12f, y + 13f, paint)
 
                 paint.color = colorTextSecondary

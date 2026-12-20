@@ -5,8 +5,8 @@ import com.example.data.db.DailyTaskEntity
 import com.example.data.db.NotificationPreferenceEntity
 import com.example.data.db.StudySessionEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.TopicEntity
 import com.example.data.db.UserProfileEntity
+import com.example.domain.ChapterStatus
 import com.example.domain.SubjectColorPalette
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,14 +15,13 @@ data class BackupPayload(
     val profile: UserProfileEntity?,
     val subjects: List<SubjectEntity>,
     val chapters: List<ChapterEntity>,
-    val topics: List<TopicEntity>,
     val sessions: List<StudySessionEntity>,
     val tasks: List<DailyTaskEntity>,
     val notificationPrefs: NotificationPreferenceEntity?,
 )
 
 object BackupManager {
-    private const val SCHEMA_VERSION = 1
+    private const val SCHEMA_VERSION = 2
 
     fun serialize(payload: BackupPayload): String {
         val root = JSONObject().apply {
@@ -67,29 +66,14 @@ object BackupManager {
                         put("id", c.id)
                         put("subjectId", c.subjectId)
                         put("name", c.name)
+                        put("status", c.status)
                         put("difficulty", c.difficulty)
                         put("priority", c.priority)
                         put("estimatedMinutes", c.estimatedMinutes)
                         if (c.deadlineEpochDay != null) put("deadlineEpochDay", c.deadlineEpochDay)
+                        if (c.completedAt != null) put("completedAt", c.completedAt)
                         put("sortOrder", c.sortOrder)
                         put("createdAt", c.createdAt)
-                    })
-                }
-            })
-
-            put("topics", JSONArray().apply {
-                payload.topics.forEach { t ->
-                    put(JSONObject().apply {
-                        put("id", t.id)
-                        put("chapterId", t.chapterId)
-                        put("subjectId", t.subjectId)
-                        put("name", t.name)
-                        put("status", t.status)
-                        put("difficulty", t.difficulty)
-                        put("priority", t.priority)
-                        put("estimatedMinutes", t.estimatedMinutes)
-                        if (t.completedAt != null) put("completedAt", t.completedAt)
-                        put("sortOrder", t.sortOrder)
                     })
                 }
             })
@@ -104,11 +88,9 @@ object BackupManager {
                         put("durationSeconds", ss.durationSeconds)
                         if (ss.subjectId != null) put("subjectId", ss.subjectId)
                         if (ss.chapterId != null) put("chapterId", ss.chapterId)
-                        if (ss.topicId != null) put("topicId", ss.topicId)
                         put("subjectNameSnapshot", ss.subjectNameSnapshot)
                         put("subjectColorSnapshot", ss.subjectColorSnapshot)
                         put("chapterNameSnapshot", ss.chapterNameSnapshot)
-                        put("topicNameSnapshot", ss.topicNameSnapshot)
                         put("notes", ss.notes)
                     })
                 }
@@ -121,7 +103,6 @@ object BackupManager {
                         put("title", dt.title)
                         if (dt.subjectId != null) put("subjectId", dt.subjectId)
                         if (dt.chapterId != null) put("chapterId", dt.chapterId)
-                        if (dt.topicId != null) put("topicId", dt.topicId)
                         put("isCompleted", dt.isCompleted)
                         put("isAutoSuggested", dt.isAutoSuggested)
                         put("estimatedMinutes", dt.estimatedMinutes)
@@ -195,29 +176,14 @@ object BackupManager {
                     id = o.optLong("id", 0L),
                     subjectId = o.getLong("subjectId"),
                     name = o.getString("name"),
+                    status = o.optString("status", ChapterStatus.NOT_STARTED.name),
                     difficulty = o.optString("difficulty", "MEDIUM"),
                     priority = o.optString("priority", "MEDIUM"),
                     estimatedMinutes = o.optInt("estimatedMinutes", 90),
                     deadlineEpochDay = if (o.has("deadlineEpochDay")) o.getLong("deadlineEpochDay") else null,
+                    completedAt = if (o.has("completedAt")) o.getLong("completedAt") else null,
                     sortOrder = o.optInt("sortOrder", i),
                     createdAt = o.optLong("createdAt", System.currentTimeMillis())
-                )
-            }
-
-            val topicsArr = root.optJSONArray("topics") ?: JSONArray()
-            val topics = (0 until topicsArr.length()).map { i ->
-                val o = topicsArr.getJSONObject(i)
-                TopicEntity(
-                    id = o.optLong("id", 0L),
-                    chapterId = o.getLong("chapterId"),
-                    subjectId = o.getLong("subjectId"),
-                    name = o.getString("name"),
-                    status = o.optString("status", "NOT_STARTED"),
-                    difficulty = o.optString("difficulty", "MEDIUM"),
-                    priority = o.optString("priority", "MEDIUM"),
-                    estimatedMinutes = o.optInt("estimatedMinutes", 30),
-                    completedAt = if (o.has("completedAt")) o.getLong("completedAt") else null,
-                    sortOrder = o.optInt("sortOrder", i)
                 )
             }
 
@@ -232,11 +198,9 @@ object BackupManager {
                     durationSeconds = o.getLong("durationSeconds"),
                     subjectId = if (o.has("subjectId")) o.getLong("subjectId") else null,
                     chapterId = if (o.has("chapterId")) o.getLong("chapterId") else null,
-                    topicId = if (o.has("topicId")) o.getLong("topicId") else null,
                     subjectNameSnapshot = o.optString("subjectNameSnapshot", ""),
                     subjectColorSnapshot = o.optString("subjectColorSnapshot", SubjectColorPalette.defaultHex),
                     chapterNameSnapshot = o.optString("chapterNameSnapshot", ""),
-                    topicNameSnapshot = o.optString("topicNameSnapshot", ""),
                     notes = o.optString("notes", "")
                 )
             }
@@ -249,7 +213,6 @@ object BackupManager {
                     title = o.getString("title"),
                     subjectId = if (o.has("subjectId")) o.getLong("subjectId") else null,
                     chapterId = if (o.has("chapterId")) o.getLong("chapterId") else null,
-                    topicId = if (o.has("topicId")) o.getLong("topicId") else null,
                     isCompleted = o.optBoolean("isCompleted", false),
                     isAutoSuggested = o.optBoolean("isAutoSuggested", false),
                     estimatedMinutes = o.optInt("estimatedMinutes", 45),
@@ -279,7 +242,6 @@ object BackupManager {
                 profile = profile,
                 subjects = subjects,
                 chapters = chapters,
-                topics = topics,
                 sessions = sessions,
                 tasks = tasks,
                 notificationPrefs = notifPrefs

@@ -9,12 +9,11 @@ import com.example.data.db.StudySessionEntity
 import com.example.data.db.SubjectEntity
 import com.example.data.db.SyllabuslyDatabase
 import com.example.data.db.TimerStateEntity
-import com.example.data.db.TopicEntity
 import com.example.data.db.UserProfileEntity
+import com.example.domain.ChapterStatus
 import com.example.domain.Difficulty
 import com.example.domain.Priority
 import com.example.domain.SubjectColorPalette
-import com.example.domain.TopicStatus
 import com.example.notifications.ReminderKind
 import com.example.notifications.ReminderScheduler
 import kotlinx.coroutines.flow.Flow
@@ -27,7 +26,6 @@ class SyllabuslyRepository(
     val profileFlow: Flow<UserProfileEntity?> = db.userProfileDao().observeProfile()
     val subjectsFlow: Flow<List<SubjectEntity>> = db.subjectDao().observeAll()
     val chaptersFlow: Flow<List<ChapterEntity>> = db.chapterDao().observeAll()
-    val topicsFlow: Flow<List<TopicEntity>> = db.topicDao().observeAll()
     val sessionsFlow: Flow<List<StudySessionEntity>> = db.studySessionDao().observeAll()
     val tasksFlow: Flow<List<DailyTaskEntity>> = db.dailyTaskDao().observeAll()
     val notificationPrefsFlow: Flow<NotificationPreferenceEntity> =
@@ -52,24 +50,46 @@ class SyllabuslyRepository(
     }
 
     suspend fun upsertSubject(subject: SubjectEntity): Long {
-        val id = if (subject.id == 0L) {
+        return if (subject.id == 0L) {
             db.subjectDao().insert(subject)
         } else {
             db.subjectDao().update(subject)
             subject.id
         }
-        return id
     }
 
     suspend fun deleteSubject(subject: SubjectEntity) = db.subjectDao().delete(subject)
 
-    suspend fun upsertChapter(chapter: ChapterEntity): Long {
-        return if (chapter.id == 0L) {
-            db.chapterDao().insert(chapter)
+    /**
+     * Inserts or updates a chapter and returns true if it newly transitioned to COMPLETED.
+     */
+    suspend fun upsertChapter(chapter: ChapterEntity): Boolean {
+        val previous = if (chapter.id != 0L) db.chapterDao().getByIdOnce(chapter.id) else null
+        val wasCompleted = previous?.let { ChapterStatus.fromName(it.status) == ChapterStatus.COMPLETED } ?: false
+        val isNowCompleted = ChapterStatus.fromName(chapter.status) == ChapterStatus.COMPLETED
+        val updated = chapter.copy(
+            completedAt = if (isNowCompleted) chapter.completedAt ?: System.currentTimeMillis() else null
+        )
+        val savedId = if (updated.id == 0L) {
+            db.chapterDao().insert(updated)
         } else {
-            db.chapterDao().update(chapter)
-            chapter.id
+            db.chapterDao().update(updated)
+            updated.id
         }
+        val justCompleted = !wasCompleted && isNowCompleted
+        if (justCompleted) {
+            val prefs = db.notificationPreferenceDao().getOnce() ?: NotificationPreferenceEntity()
+            if (prefs.completionEnabled) {
+                ReminderScheduler.postNotification(
+                    context = context,
+                    kind = ReminderKind.COMPLETION,
+                    title = "Chapter completed!",
+                    message = "Congratulations! You have completed ${updated.name}.",
+                    notificationIdOverride = ReminderKind.COMPLETION.notificationId + (savedId.toInt() % 100)
+                )
+            }
+        }
+        return justCompleted
     }
 
     suspend fun addChaptersBulk(subjectId: Long, names: List<String>, difficulty: Difficulty, priority: Priority): Int {
@@ -83,6 +103,7 @@ class SyllabuslyRepository(
                         ChapterEntity(
                             subjectId = subjectId,
                             name = clean,
+                            status = ChapterStatus.NOT_STARTED.name,
                             difficulty = difficulty.name,
                             priority = priority.name,
                             estimatedMinutes = 90,
@@ -97,43 +118,6 @@ class SyllabuslyRepository(
     }
 
     suspend fun deleteChapter(chapter: ChapterEntity) = db.chapterDao().delete(chapter)
-
-    suspend fun upsertTopic(topic: TopicEntity): Boolean {
-        val wasChapterCompleted = if (topic.id != 0L) isChapterCompleted(topic.chapterId) else false
-        val updatedTopic = topic.copy(
-            completedAt = if (TopicStatus.fromName(topic.status) == TopicStatus.COMPLETED) {
-                topic.completedAt ?: System.currentTimeMillis()
-            } else null
-        )
-        if (updatedTopic.id == 0L) {
-            db.topicDao().insert(updatedTopic)
-        } else {
-            db.topicDao().update(updatedTopic)
-        }
-        val nowCompleted = isChapterCompleted(updatedTopic.chapterId)
-        val justCompletedChapter = !wasChapterCompleted && nowCompleted
-        if (justCompletedChapter) {
-            val prefs = db.notificationPreferenceDao().getOnce() ?: NotificationPreferenceEntity()
-            if (prefs.completionEnabled) {
-                val chapter = db.chapterDao().getAllOnce().firstOrNull { it.id == updatedTopic.chapterId }
-                ReminderScheduler.postNotification(
-                    context = context,
-                    kind = ReminderKind.COMPLETION,
-                    title = "Chapter completed!",
-                    message = "Congratulations! You have completed ${chapter?.name ?: "another chapter"}.",
-                    notificationIdOverride = ReminderKind.COMPLETION.notificationId + (updatedTopic.chapterId.toInt() % 100)
-                )
-            }
-        }
-        return justCompletedChapter
-    }
-
-    private suspend fun isChapterCompleted(chapterId: Long): Boolean {
-        val topics = db.topicDao().getByChapterOnce(chapterId)
-        return topics.isNotEmpty() && topics.all { TopicStatus.fromName(it.status) == TopicStatus.COMPLETED }
-    }
-
-    suspend fun deleteTopic(topic: TopicEntity) = db.topicDao().delete(topic)
 
     suspend fun saveStudySession(session: StudySessionEntity): Boolean {
         val rowId = db.studySessionDao().insertIgnoreDuplicate(session)
@@ -160,7 +144,6 @@ class SyllabuslyRepository(
             profile = db.userProfileDao().getProfileOnce(),
             subjects = db.subjectDao().getAllOnce(),
             chapters = db.chapterDao().getAllOnce(),
-            topics = db.topicDao().getAllOnce(),
             sessions = db.studySessionDao().getAllOnce(),
             tasks = db.dailyTaskDao().getAllOnce(),
             notificationPrefs = db.notificationPreferenceDao().getOnce()
@@ -172,7 +155,6 @@ class SyllabuslyRepository(
         val parsed = BackupManager.deserialize(json).getOrElse { return Result.failure(it) }
         return runCatching {
             db.withTransaction {
-                db.topicDao().clear()
                 db.chapterDao().clear()
                 db.subjectDao().clear()
                 db.studySessionDao().clear()
@@ -191,19 +173,12 @@ class SyllabuslyRepository(
                     chapterIdMap[c.id] = newId
                 }
 
-                parsed.topics.forEach { t ->
-                    val mappedCh = chapterIdMap[t.chapterId] ?: return@forEach
-                    val mappedSubj = subjectIdMap[t.subjectId] ?: return@forEach
-                    db.topicDao().insert(t.copy(id = 0L, chapterId = mappedCh, subjectId = mappedSubj))
-                }
-
                 parsed.sessions.forEach { ss ->
                     db.studySessionDao().insertReplace(
                         ss.copy(
                             id = 0L,
                             subjectId = ss.subjectId?.let { subjectIdMap[it] },
-                            chapterId = ss.chapterId?.let { chapterIdMap[it] },
-                            topicId = null
+                            chapterId = ss.chapterId?.let { chapterIdMap[it] }
                         )
                     )
                 }
@@ -213,8 +188,7 @@ class SyllabuslyRepository(
                         dt.copy(
                             id = 0L,
                             subjectId = dt.subjectId?.let { subjectIdMap[it] },
-                            chapterId = dt.chapterId?.let { chapterIdMap[it] },
-                            topicId = null
+                            chapterId = dt.chapterId?.let { chapterIdMap[it] }
                         )
                     )
                 }
@@ -233,7 +207,6 @@ class SyllabuslyRepository(
 
     suspend fun clearAllData() {
         db.withTransaction {
-            db.topicDao().clear()
             db.chapterDao().clear()
             db.subjectDao().clear()
             db.studySessionDao().clear()

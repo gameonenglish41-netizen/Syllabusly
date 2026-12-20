@@ -223,7 +223,7 @@ fun SyllabuslyApp(viewModel: MainViewModel) {
                                                 onOpenSyllabus = { viewModel.selectTab(AppTab.SYLLABUS) },
                                                 onOpenPlanner = { viewModel.selectTab(AppTab.PLANNER) },
                                                 onStartStudyFor = { rec ->
-                                                    viewModel.startTimerFor(rec.subjectId, rec.chapterId, rec.topicId)
+                                                    viewModel.startTimerFor(rec.subjectId, rec.chapterId)
                                                 },
                                                 onAddRecommendedToToday = viewModel::addRecommendedToToday,
                                                 onOpenStudyTimer = { viewModel.selectTab(AppTab.STUDY) }
@@ -235,11 +235,9 @@ fun SyllabuslyApp(viewModel: MainViewModel) {
                                                 onDeleteSubject = viewModel::deleteSubject,
                                                 onAddStarterSubjects = viewModel::addCbseStarterSubjects,
                                                 onSaveChapter = viewModel::saveChapter,
+                                                onCycleChapterStatus = viewModel::cycleChapterStatus,
                                                 onBulkImportChapters = viewModel::addChaptersBulk,
-                                                onDeleteChapter = viewModel::deleteChapter,
-                                                onSaveTopic = viewModel::saveTopic,
-                                                onCycleTopicStatus = viewModel::cycleTopicStatus,
-                                                onDeleteTopic = viewModel::deleteTopic
+                                                onDeleteChapter = viewModel::deleteChapter
                                             )
 
                                             AppTab.STUDY -> StudyScreen(
@@ -259,7 +257,7 @@ fun SyllabuslyApp(viewModel: MainViewModel) {
                                             AppTab.PLANNER -> PlannerScreen(
                                                 state = state,
                                                 onAddTask = { day, title, subjId, est, notes ->
-                                                    viewModel.addTask(day, title, subjId, null, null, est, notes)
+                                                    viewModel.addTask(day, title, subjId, null, est, notes)
                                                 },
                                                 onAddRecommendedToToday = viewModel::addRecommendedToToday,
                                                 onToggleTask = viewModel::toggleTaskCompleted,

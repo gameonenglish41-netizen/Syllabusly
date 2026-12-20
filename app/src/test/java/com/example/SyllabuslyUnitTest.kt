@@ -3,12 +3,11 @@ package com.example
 import com.example.data.db.ChapterEntity
 import com.example.data.db.StudySessionEntity
 import com.example.data.db.SubjectEntity
-import com.example.data.db.TopicEntity
 import com.example.data.db.UserProfileEntity
+import com.example.domain.ChapterStatus
 import com.example.domain.CountdownUrgency
 import com.example.domain.EpochDayHelper
 import com.example.domain.PlanningEngine
-import com.example.domain.TopicStatus
 import com.example.domain.isValidHexColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,15 +49,12 @@ class SyllabuslyUnitTest {
     }
 
     @Test
-    fun `progress and planner calculate from real topics and color coded subjects`() {
+    fun `progress and planner calculate directly from chapters and color coded subjects`() {
         val today = EpochDayHelper.toEpochDay(2026, 12, 20)
         val profile = UserProfileEntity(name = "Riya", cbseClass = 10, dailyTargetMinutes = 120, syllabusDeadlineEpochDay = today + 10)
         val math = SubjectEntity(id = 1, name = "Mathematics", colorHex = "#3B82F6", priority = "HIGH")
-        val ch1 = ChapterEntity(id = 10, subjectId = 1, name = "Quadratics", difficulty = "HARD", priority = "HIGH")
-        val topics = listOf(
-            TopicEntity(id = 100, chapterId = 10, subjectId = 1, name = "Factorization", status = TopicStatus.COMPLETED.name),
-            TopicEntity(id = 101, chapterId = 10, subjectId = 1, name = "Formula", status = TopicStatus.NOT_STARTED.name),
-        )
+        val ch1 = ChapterEntity(id = 10, subjectId = 1, name = "Quadratics", status = ChapterStatus.COMPLETED.name, difficulty = "HARD", priority = "HIGH")
+        val ch2 = ChapterEntity(id = 11, subjectId = 1, name = "Polynomials", status = ChapterStatus.IN_PROGRESS.name, difficulty = "MEDIUM", priority = "MEDIUM")
         val sessions = listOf(
             StudySessionEntity(
                 id = 1, sessionKey = "k1", dateEpochDay = today,
@@ -67,20 +63,24 @@ class SyllabuslyUnitTest {
             )
         )
 
-        val subjProgress = PlanningEngine.computeSubjectProgressList(listOf(math), listOf(ch1), topics, sessions)
+        val subjProgress = PlanningEngine.computeSubjectProgressList(listOf(math), listOf(ch1, ch2), sessions)
         assertEquals(1, subjProgress.size)
         assertEquals(50, subjProgress[0].completionPercent)
+        assertEquals(1, subjProgress[0].completedChapters)
+        assertEquals(1, subjProgress[0].inProgressChapters)
         assertEquals(1, subjProgress[0].remainingChapters)
         assertEquals(3600L, subjProgress[0].studySecondsTotal)
 
         val stats = PlanningEngine.computeDashboardStats(profile, subjProgress, sessions, today)
         assertEquals(50, stats.overallCompletionPercent)
-        assertEquals(1, stats.completedTopics)
-        assertEquals(1, stats.remainingTopics)
+        assertEquals(1, stats.completedChapters)
+        assertEquals(1, stats.inProgressChapters)
+        assertEquals(1, stats.remainingChapters)
 
         val plan = PlanningEngine.generatePlannerSummary(profile, subjProgress, today)
         assertTrue(plan.recommendedToday.isNotEmpty())
         assertEquals("#3B82F6", plan.recommendedToday.first().subjectColorHex)
+        assertEquals("Polynomials", plan.recommendedToday.first().chapterName)
     }
 
     @Test
@@ -89,7 +89,6 @@ class SyllabuslyUnitTest {
         val sessions = listOf(
             StudySessionEntity(sessionKey = "a", dateEpochDay = today, startTimeMillis = 0L, endTimeMillis = 120_000L, durationSeconds = 120L),
             StudySessionEntity(sessionKey = "b", dateEpochDay = today - 1, startTimeMillis = 0L, endTimeMillis = 180_000L, durationSeconds = 180L),
-            // Too short to count (< 60s)
             StudySessionEntity(sessionKey = "c", dateEpochDay = today - 2, startTimeMillis = 0L, endTimeMillis = 10_000L, durationSeconds = 10L),
         )
         val streaks = PlanningEngine.computeStreaks(sessions, today)

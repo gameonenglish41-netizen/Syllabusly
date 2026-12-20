@@ -463,7 +463,7 @@ fun SettingsScreen(
     if (showClearConfirm) {
         ConfirmDialog(
             title = "Clear all Syllabusly data?",
-            message = "This will remove your profile, subjects, chapters, topics, tasks, and study history. Consider saving a JSON backup first.",
+            message = "This will remove your profile, subjects, chapters, tasks, and study history. Consider saving a JSON backup first.",
             confirmLabel = "Continue",
             onConfirm = {
                 showClearConfirm = false

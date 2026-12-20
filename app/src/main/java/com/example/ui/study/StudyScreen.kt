@@ -74,7 +74,7 @@ fun StudyScreen(
     state: SyllabuslyUiState,
     timerDisplaySeconds: Long,
     pendingSave: PendingSessionSave?,
-    onSelectTarget: (subjectId: Long?, chapterId: Long?, topicId: Long?) -> Unit,
+    onSelectTarget: (subjectId: Long?, chapterId: Long?) -> Unit,
     onStartOrResume: () -> Unit,
     onPause: () -> Unit,
     onStopAndPrepareSave: () -> Unit,
@@ -89,10 +89,6 @@ fun StudyScreen(
         state.chapters.filter { it.subjectId == timer.subjectId }
     }
     val selectedChapter = chaptersForSubject.firstOrNull { it.id == timer.chapterId }
-    val topicsForChapter = remember(state.topics, timer.chapterId) {
-        state.topics.filter { it.chapterId == timer.chapterId }
-    }
-    val selectedTopic = topicsForChapter.firstOrNull { it.id == timer.topicId }
 
     val accent = selectedSubject?.let { parseSubjectColor(it.colorHex) } ?: MaterialTheme.colorScheme.primary
     val dailyTargetSecs = state.dashboardStats.dailyTargetSeconds.coerceAtLeast(1800L)
@@ -103,7 +99,6 @@ fun StudyScreen(
 
     var subjectMenuExpanded by remember { mutableStateOf(false) }
     var chapterMenuExpanded by remember { mutableStateOf(false) }
-    var topicMenuExpanded by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -291,7 +286,7 @@ fun StudyScreen(
                             DropdownMenuItem(
                                 text = { Text("General Study") },
                                 onClick = {
-                                    onSelectTarget(null, null, null)
+                                    onSelectTarget(null, null)
                                     subjectMenuExpanded = false
                                 }
                             )
@@ -308,7 +303,7 @@ fun StudyScreen(
                                         )
                                     },
                                     onClick = {
-                                        onSelectTarget(subj.id, null, null)
+                                        onSelectTarget(subj.id, null)
                                         subjectMenuExpanded = false
                                     }
                                 )
@@ -339,7 +334,7 @@ fun StudyScreen(
                                 DropdownMenuItem(
                                     text = { Text("No specific chapter") },
                                     onClick = {
-                                        onSelectTarget(timer.subjectId, null, null)
+                                        onSelectTarget(timer.subjectId, null)
                                         chapterMenuExpanded = false
                                     }
                                 )
@@ -347,48 +342,8 @@ fun StudyScreen(
                                     DropdownMenuItem(
                                         text = { Text(ch.name) },
                                         onClick = {
-                                            onSelectTarget(timer.subjectId, ch.id, null)
+                                            onSelectTarget(timer.subjectId, ch.id)
                                             chapterMenuExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (topicsForChapter.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        ExposedDropdownMenuBox(
-                            expanded = topicMenuExpanded,
-                            onExpandedChange = { topicMenuExpanded = it }
-                        ) {
-                            OutlinedTextField(
-                                value = selectedTopic?.name ?: "Select Topic (optional)",
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("Topic") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = topicMenuExpanded) },
-                                modifier = Modifier
-                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                    .fillMaxWidth()
-                            )
-                            ExposedDropdownMenu(
-                                expanded = topicMenuExpanded,
-                                onDismissRequest = { topicMenuExpanded = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("No specific topic") },
-                                    onClick = {
-                                        onSelectTarget(timer.subjectId, timer.chapterId, null)
-                                        topicMenuExpanded = false
-                                    }
-                                )
-                                topicsForChapter.forEach { t ->
-                                    DropdownMenuItem(
-                                        text = { Text(t.name) },
-                                        onClick = {
-                                            onSelectTarget(timer.subjectId, timer.chapterId, t.id)
-                                            topicMenuExpanded = false
                                         }
                                     )
                                 }
@@ -450,13 +405,9 @@ fun StudyScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     color = c
                                 )
-                                val subtitleParts = listOfNotNull(
-                                    ss.chapterNameSnapshot.takeIf { it.isNotBlank() },
-                                    ss.topicNameSnapshot.takeIf { it.isNotBlank() }
-                                )
-                                if (subtitleParts.isNotEmpty()) {
+                                if (ss.chapterNameSnapshot.isNotBlank()) {
                                     Text(
-                                        text = subtitleParts.joinToString(" • "),
+                                        text = ss.chapterNameSnapshot,
                                         style = MaterialTheme.typography.bodySmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -528,7 +479,7 @@ fun StudyScreen(
                     )
                     if (pending.chapterName.isNotBlank()) {
                         Text(
-                            text = pending.chapterName + if (pending.topicName.isNotBlank()) " / ${pending.topicName}" else "",
+                            text = pending.chapterName,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

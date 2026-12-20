@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">Syllabusly</string>
+    <string name="app_tagline">Your syllabus. Your deadlines. Your progress.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_syllabus">Syllabus</string>
+    <string name="nav_study">Study</string>
+    <string name="nav_planner">Planner</string>
+    <string name="nav_stats">Statistics</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Notification Channels -->
+    <string name="channel_daily_study_name">Daily Study Reminders</string>
+    <string name="channel_daily_study_desc">Reminds you at your preferred study time to hit your daily goal.</string>
+    <string name="channel_deadline_name">Deadline Countdowns</string>
+    <string name="channel_deadline_desc">Alerts at 7, 5, 3, 2, 1, and 0 days before your syllabus deadline.</string>
+    <string name="channel_missed_target_name">Missed Daily Target</string>
+    <string name="channel_missed_target_desc">Gentle evening check-in if your daily study target is incomplete.</string>
+    <string name="channel_session_name">Study Session Reminders</string>
+    <string name="channel_session_desc">Prompts you to continue with planned chapters.</string>
+    <string name="channel_streak_name">Study Streak Reminders</string>
+    <string name="channel_streak_desc">Helps you protect your active study streak.</string>
+    <string name="channel_completion_name">Chapter Completion</string>
+    <string name="channel_completion_desc">Celebrates when you finish a chapter.</string>
+    <string name="channel_weekly_name">Weekly Progress Summary</string>
+    <string name="channel_weekly_desc">Summarizes your weekly study hours and completed chapters.</string>
+</resources>

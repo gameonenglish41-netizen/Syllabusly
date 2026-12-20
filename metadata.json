@@ -1,0 +1,6 @@
+{
+  "name": "Syllabusly",
+  "description": "Smart CBSE syllabus and study management app with color-coded subjects, deadline countdowns, study timer, planner, statistics, reminders, and PDF export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
